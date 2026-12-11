@@ -24,22 +24,59 @@ export function filterRows(rows: EntryRow[], filters: Record<string, string>): E
   )
 }
 
-export function listEntries(key: string, filters: Record<string, string> = {}): PageResult {
+export function listEntries(
+  key: string,
+  filters: Record<string, string> = {},
+  page = 1,
+  size = 0,
+): PageResult {
   const matched = filterRows(listRows(key), filters)
+  if (size > 0) {
+    const safePage = Math.max(1, page)
+    return {
+      items: matched.slice((safePage - 1) * size, safePage * size),
+      total: matched.length,
+      page: safePage,
+      size,
+    }
+  }
   return { items: matched, total: matched.length, page: 1, size: matched.length }
+}
+
+/** 统计全部匹配记录的状态分布；大列表下不必把整表渲染出来也能看到总数与各状态数量。 */
+export function statusCounts(key: string, filters: Record<string, string> = {}): Record<string, number> {
+  const matched = filterRows(listRows(key), filters)
+  const counts: Record<string, number> = {}
+  for (const row of matched) {
+    const status = String(row.status)
+    counts[status] = (counts[status] ?? 0) + 1
+  }
+  return counts
 }
 
 export function createEntry(key: string, values: Record<string, string>): ActionResult {
   const meta = moduleMeta(key)
-  const missing = domainFor(key).validate(values)
+  const domain = domainFor(key)
+  const normalized = 'normalize' in domain
+    ? (domain as { normalize: (values: Record<string, string>, today: string) => Record<string, string> })
+        .normalize(values, new Date().toISOString().slice(0, 10))
+    : values
+  const missing = domain.validate(normalized)
   if (missing.length) {
     return { ok: false, message: `缺少必填字段：${missing.join('、')}` }
+  }
+  if ('ruleError' in domain) {
+    const ruleError = (domain as { ruleError: (values: Record<string, string>) => string | null })
+      .ruleError(normalized)
+    if (ruleError) {
+      return { ok: false, message: ruleError }
+    }
   }
   const rows = listRows(key)
   const id = Math.max(0, ...rows.map((row) => Number(row.id) || 0)) + 1
   const entry: EntryRow = {
     id,
-    ...Object.fromEntries(meta.fields.map((field) => [field, values[field]?.trim() ?? ''])),
+    ...Object.fromEntries(meta.fields.map((field) => [field, normalized[field]?.trim() ?? ''])),
     status: meta.statuses[0],
     pending: true,
     abnormal: false,

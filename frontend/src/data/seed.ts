@@ -740,4 +740,6 @@ export const SEED_ROWS: Record<string, EntryRow[]> = {
       "附注": "年度汇总样例3"
     }
   ],
+  "revisit": [],
+  "revisitAudit": [],
 }
